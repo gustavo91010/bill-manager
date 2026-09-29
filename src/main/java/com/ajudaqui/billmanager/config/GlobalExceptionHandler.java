@@ -1,10 +1,19 @@
-package com.ajudaqui.billmanager.exception;
+package com.ajudaqui.billmanager.config;
+
+import static org.springframework.http.HttpStatus.BAD_GATEWAY;
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.ajudaqui.billmanager.exception.ApiErrorResponse;
+import com.ajudaqui.billmanager.exception.MsgException;
+import com.ajudaqui.billmanager.exception.NotFoundEntityException;
+import com.ajudaqui.billmanager.exception.ResponseError;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 
 import org.slf4j.Logger;
@@ -23,7 +32,7 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import feign.FeignException;
 
 @RestControllerAdvice
-public class HandleException {
+public class GlobalExceptionHandler {
 
   private final Logger logger = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass().getSimpleName());
 
@@ -67,7 +76,7 @@ public class HandleException {
     Map<String, String> error = new HashMap<>();
     error.put("error", "Rota não encontrada");
     error.put("path", ex.getRequestURL());
-    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    return ResponseEntity.status(NOT_FOUND).body(error);
   }
 
   // Tratar exception em geral:
@@ -75,7 +84,7 @@ public class HandleException {
   public ResponseEntity<Object> handleException(Exception exception) {
     HttpStatus status = determineHttpStatus(exception);
     infoTrace(exception);
-    return new ResponseEntity<>(new ApiException(exception.getMessage(), status.value()), status);
+    return new ResponseEntity<>(new ApiErrorResponse(exception.getMessage(), status.value()), status);
   }
 
   // tratar a validação do localdate
@@ -104,27 +113,23 @@ public class HandleException {
   }
 
   private HttpStatus determineHttpStatus(Exception exception) {
-    return EXCEPTION_STATUS.getOrDefault(exception.getClass(), HttpStatus.INTERNAL_SERVER_ERROR);
+    return EXCEPTION_STATUS.getOrDefault(exception.getClass(), INTERNAL_SERVER_ERROR);
   }
 
   // Map das classes de exeção
   private static final Map<Class<? extends Exception>, HttpStatus> EXCEPTION_STATUS = new HashMap<>();
 
   static {
-    EXCEPTION_STATUS.put(FeignException.class, HttpStatus.BAD_GATEWAY);
+    EXCEPTION_STATUS.put(FeignException.class, BAD_GATEWAY);
 
-    EXCEPTION_STATUS.put(MsgException.class, HttpStatus.BAD_REQUEST);
-    EXCEPTION_STATUS.put(IllegalArgumentException.class, HttpStatus.BAD_REQUEST);
-    EXCEPTION_STATUS.put(NullPointerException.class, HttpStatus.BAD_REQUEST);
+    EXCEPTION_STATUS.put(MsgException.class, BAD_REQUEST);
+    EXCEPTION_STATUS.put(IllegalArgumentException.class, BAD_REQUEST);
+    EXCEPTION_STATUS.put(NullPointerException.class, BAD_REQUEST);
 
-    // EXCEPTION_STATUS.put(AccessDeniedException.class, HttpStatus.FORBIDDEN);
-
-    EXCEPTION_STATUS.put(IOException.class, HttpStatus.INTERNAL_SERVER_ERROR);
-    EXCEPTION_STATUS.put(IndexOutOfBoundsException.class, HttpStatus.INTERNAL_SERVER_ERROR);
-    EXCEPTION_STATUS.put(RuntimeException.class, HttpStatus.INTERNAL_SERVER_ERROR);
-    EXCEPTION_STATUS.put(Exception.class, HttpStatus.INTERNAL_SERVER_ERROR);
-
-    EXCEPTION_STATUS.put(NotFoundEntityException.class, HttpStatus.NOT_FOUND);
-
+    EXCEPTION_STATUS.put(IOException.class, INTERNAL_SERVER_ERROR);
+    EXCEPTION_STATUS.put(IndexOutOfBoundsException.class, INTERNAL_SERVER_ERROR);
+    EXCEPTION_STATUS.put(RuntimeException.class, INTERNAL_SERVER_ERROR);
+    EXCEPTION_STATUS.put(Exception.class, INTERNAL_SERVER_ERROR);
+    EXCEPTION_STATUS.put(NotFoundEntityException.class, NOT_FOUND);
   }
 }

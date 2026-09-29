@@ -2,7 +2,6 @@ package com.ajudaqui.billmanager.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import springfox.documentation.builders.PathSelectors;
@@ -22,5 +21,5 @@ public class SwaggerConfig implements WebMvcConfigurer {
         .paths(PathSelectors.any())
         .build();
   }
-  // http://localhost:8183/v2/api-docs
 }
+// http://3.226.144.137:8183/swagger-ui.html

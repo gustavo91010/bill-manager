@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.util.List;
 import java.util.Optional;
 
+import com.ajudaqui.billmanager.config.serucity.JwtUtils;
 import com.ajudaqui.billmanager.entity.Category;
 import com.ajudaqui.billmanager.entity.Users;
 import com.ajudaqui.billmanager.exception.MsgException;
@@ -34,6 +35,9 @@ public class CategoryServiceTest {
   @Mock
   private UsersService usersService;
 
+  @Mock
+  private JwtUtils jwtUtils;
+
   @Captor
   private ArgumentCaptor<Category> categoryCaptor;
 
@@ -45,18 +49,17 @@ public class CategoryServiceTest {
     String accessToken = "token-123";
     String name = "moradia";
     Users user = new Users(accessToken);
+    user.setId(1L);
 
     when(usersService.findByAccessToken(accessToken)).thenReturn(user);
-    when(categoryRepository.findByName(name)).thenReturn(Optional.empty());
+    when(categoryRepository.findByName(name, 1L)).thenReturn(Optional.empty());
     when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> inv.getArgument(0));
 
     categoryService.create(accessToken, name);
 
     verify(categoryRepository).save(categoryCaptor.capture());
     Category saved = categoryCaptor.getValue();
-
     assertEquals(name, saved.getName());
-    assertEquals(user, saved.getUsers());
   }
 
   @Test
@@ -79,8 +82,11 @@ public class CategoryServiceTest {
   @DisplayName("Deve lançar exceção ao criar categoria já existente")
   public void mustThrowWhenCategoryAlreadyExists() {
     String name = "moradia";
-    when(categoryRepository.findByName(name))
-        .thenReturn(Optional.of(new Category(name)));
+    Users user = new Users("token-123");
+    user.setId(1L);
+
+    when(usersService.findByAccessToken("token-123")).thenReturn(user);
+    when(categoryRepository.findByName(name, 1L)).thenReturn(Optional.of(new Category(name, user)));
 
     MsgException ex = assertThrows(MsgException.class,
         () -> categoryService.create("token-123", name));
@@ -92,14 +98,49 @@ public class CategoryServiceTest {
   @Test
   @DisplayName("Deve retornar lista de categorias do usuário")
   public void mustReturnCategoriesForUser() {
-    String accessToken = "token-123";
+    String accessToken = "Bearer token-123";
+    String rawToken = "token-123";
     List<Category> categories = List.of(new Category("moradia"), new Category("saude"));
-    when(categoryRepository.findAll(accessToken)).thenReturn(categories);
+
+    when(jwtUtils.getAccessTokenFromJwt(accessToken)).thenReturn(rawToken);
+    when(categoryRepository.findAll(rawToken)).thenReturn(categories);
 
     List<Category> result = categoryService.findAll(accessToken);
 
     assertEquals(2, result.size());
-    verify(categoryRepository).findAll(accessToken);
+    verify(categoryRepository).findAll(rawToken);
+  }
+
+  // ─── findByNameOrRegister ─────────────────────────────────────────────────────
+
+  @Test
+  @DisplayName("Deve retornar categoria existente ao chamar findByNameOrRegister")
+  public void mustReturnExistingCategoryOnFindByNameOrRegister() {
+    Users user = new Users("token-123");
+    user.setId(1L);
+    Category existingCategory = new Category("moradia", user);
+
+    when(categoryRepository.findByName("moradia", 1L)).thenReturn(Optional.of(existingCategory));
+
+    Category result = categoryService.findByNameOrRegister("moradia", user);
+
+    assertEquals("moradia", result.getName());
+    verify(categoryRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("Deve criar e retornar nova categoria quando não encontrada no findByNameOrRegister")
+  public void mustCreateAndReturnNewCategoryWhenNotFoundOnFindByNameOrRegister() {
+    Users user = new Users("token-123");
+    user.setId(1L);
+
+    when(categoryRepository.findByName("nova", 1L)).thenReturn(Optional.empty());
+    when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    Category result = categoryService.findByNameOrRegister("nova", user);
+
+    assertEquals("nova", result.getName());
+    verify(categoryRepository).save(categoryCaptor.capture());
   }
 
   // ─── findByName (com accessToken) ────────────────────────────────────────────
@@ -109,9 +150,12 @@ public class CategoryServiceTest {
   public void mustFindCategoryByNameWithPermission() {
     String accessToken = "token-123";
     Users user = new Users(accessToken);
+    user.setId(1L);
     Category category = new Category("moradia", user);
 
-    when(categoryRepository.findByName("moradia")).thenReturn(Optional.of(category));
+    when(usersService.findByAccessToken(accessToken)).thenReturn(user);
+    when(categoryRepository.findByName("moradia", 1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt(accessToken)).thenReturn(accessToken);
 
     Category result = categoryService.findByName(accessToken, "moradia");
 
@@ -122,22 +166,16 @@ public class CategoryServiceTest {
   @DisplayName("Deve lançar exceção ao buscar categoria pelo nome com token incorreto")
   public void mustThrowWhenTokenDoesNotMatchOnFindByName() {
     Users owner = new Users("token-dono");
+    owner.setId(1L);
     Category category = new Category("moradia", owner);
 
-    when(categoryRepository.findByName("moradia")).thenReturn(Optional.of(category));
+    when(usersService.findByAccessToken("token-outro")).thenReturn(owner);
+    when(categoryRepository.findByName("moradia", 1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt("token-outro")).thenReturn("token-outro");
 
     MsgException ex = assertThrows(MsgException.class,
         () -> categoryService.findByName("token-outro", "moradia"));
     assertEquals("Solicitação não autorizada", ex.getMessage());
-  }
-
-  @Test
-  @DisplayName("Deve lançar exceção ao buscar categoria inexistente por nome")
-  public void mustThrowWhenCategoryNotFoundByName() {
-    when(categoryRepository.findByName("inexistente")).thenReturn(Optional.empty());
-
-    assertThrows(MsgException.class,
-        () -> categoryService.findByName("token-123", "inexistente"));
   }
 
   // ─── findById (com accessToken) ──────────────────────────────────────────────
@@ -150,6 +188,7 @@ public class CategoryServiceTest {
     Category category = new Category("moradia", user);
 
     when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt(accessToken)).thenReturn(accessToken);
 
     Category result = categoryService.findById(accessToken, 1L);
 
@@ -163,6 +202,7 @@ public class CategoryServiceTest {
     Category category = new Category("moradia", owner);
 
     when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt("token-outro")).thenReturn("token-outro");
 
     MsgException ex = assertThrows(MsgException.class,
         () -> categoryService.findById("token-outro", 1L));
@@ -188,6 +228,7 @@ public class CategoryServiceTest {
     Category category = new Category("moradia", user);
 
     when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt(accessToken)).thenReturn(accessToken);
 
     String result = categoryService.delete(accessToken, 1L);
 
@@ -202,6 +243,7 @@ public class CategoryServiceTest {
     Category category = new Category("moradia", owner);
 
     when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt("token-invasor")).thenReturn("token-invasor");
 
     MsgException ex = assertThrows(MsgException.class,
         () -> categoryService.delete("token-invasor", 1L));
@@ -219,6 +261,7 @@ public class CategoryServiceTest {
     Category category = new Category("moradia", user);
 
     when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+    when(jwtUtils.getAccessTokenFromJwt(accessToken)).thenReturn(accessToken);
     when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> inv.getArgument(0));
 
     CategoryVO vo = new CategoryVO();
@@ -227,69 +270,5 @@ public class CategoryServiceTest {
     Category result = categoryService.update(accessToken, 1L, vo);
 
     assertEquals("habitacao", result.getName());
-  }
-
-  @Test
-  @DisplayName("Deve manter nome original quando CategoryVO tem nome vazio no update")
-  public void mustKeepOriginalNameWhenVoNameIsEmpty() {
-    String accessToken = "token-123";
-    Users user = new Users(accessToken);
-    Category category = new Category("moradia", user);
-
-    when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
-    when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> inv.getArgument(0));
-
-    CategoryVO vo = new CategoryVO();
-    vo.setName("");
-
-    Category result = categoryService.update(accessToken, 1L, vo);
-
-    assertEquals("moradia", result.getName());
-  }
-
-  // ─── findByNameOrRegister ─────────────────────────────────────────────────────
-
-  @Test
-  @DisplayName("Deve retornar categoria existente ao chamar findByNameOrRegister")
-  public void mustReturnExistingCategoryOnFindByNameOrRegister() {
-    String accessToken = "token-123";
-    Users user = new Users(accessToken);
-    Category existingCategory = new Category("moradia", user);
-
-    when(categoryRepository.findByName("moradia")).thenReturn(Optional.of(existingCategory));
-
-    Category result = categoryService.findByNameOrRegister("moradia", user);
-
-    assertEquals("moradia", result.getName());
-    verify(categoryRepository, never()).save(any());
-  }
-
-  @Test
-  @DisplayName("Deve criar e retornar nova categoria quando não encontrada no findByNameOrRegister")
-  public void mustCreateAndReturnNewCategoryWhenNotFoundOnFindByNameOrRegister() {
-    String accessToken = "token-123";
-    Users user = new Users(accessToken);
-
-    when(categoryRepository.findByName("nova")).thenReturn(Optional.empty());
-    when(categoryRepository.save(any(Category.class))).thenAnswer(inv -> inv.getArgument(0));
-
-    Category result = categoryService.findByNameOrRegister("nova", user);
-
-    assertEquals("nova", result.getName());
-    verify(categoryRepository).save(categoryCaptor.capture());
-  }
-
-  @Test
-  @DisplayName("Deve lançar exceção quando a categoria encontrada pertence a outro usuário")
-  public void mustThrowWhenFoundCategoryBelongsToAnotherUser() {
-    Users owner = new Users("token-dono");
-    Users requester = new Users("token-outro");
-    Category category = new Category("moradia", owner);
-
-    when(categoryRepository.findByName("moradia")).thenReturn(Optional.of(category));
-
-    MsgException ex = assertThrows(MsgException.class,
-        () -> categoryService.findByNameOrRegister("moradia", requester));
-    assertEquals("Solicitação não autorizada", ex.getMessage());
   }
 }

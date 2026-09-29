@@ -3,7 +3,6 @@ package com.ajudaqui.billmanager.entity;
 import java.util.HashSet;
 import java.util.Set;
 
-import javax.persistence.CascadeType;
 import javax.persistence.Entity;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
@@ -29,7 +28,8 @@ public class Category {
   @JoinColumn(name = "user_id")
   private Users users;
   @JsonIgnore
-  @OneToMany(mappedBy = "category", cascade = CascadeType.ALL, orphanRemoval = true)
+  // @OneToMany(mappedBy = "category", cascade = CascadeType.ALL)
+  @OneToMany(mappedBy = "category")
   private Set<Payment> payments = new HashSet<>();
 
   public Category(String name, Users users) {

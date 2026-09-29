@@ -1,8 +1,9 @@
 package com.ajudaqui.billmanager.service;
 
+import com.ajudaqui.billmanager.service.filter.payments.*;
+
 import static com.ajudaqui.billmanager.utils.StatusBoleto.PAGO;
-import static com.ajudaqui.billmanager.utils.StatusBoleto.valueOf;
-import static com.ajudaqui.billmanager.utils.ValidarStatus.statusAtualizado;
+import static com.ajudaqui.billmanager.utils.ValidarStatus.*;
 import static java.math.BigDecimal.ZERO;
 import static java.math.RoundingMode.HALF_UP;
 import static java.time.LocalDate.of;
@@ -13,12 +14,11 @@ import static java.util.stream.Collectors.mapping;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
+import com.ajudaqui.billmanager.client.model.MessageCalControl;
+import com.ajudaqui.billmanager.config.serucity.JwtUtils;
 import com.ajudaqui.billmanager.controller.from.BoletoFrom;
 import com.ajudaqui.billmanager.entity.Category;
 import com.ajudaqui.billmanager.entity.Payment;
@@ -32,19 +32,24 @@ import com.ajudaqui.billmanager.utils.ValidarStatus;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class PaymentService {
 
-  @Autowired
+  private static final String ATT_PAYMENT = "att-payment";
+  private JwtUtils jwtUtils;
   private PaymentsRepository paymentRepository;
-  @Autowired
   private UsersService usersService;
-
-  @Autowired
   private CategoryService categoryService;
+
+  public PaymentService(PaymentsRepository paymentRepository, UsersService usersService,
+      CategoryService categoryService, JwtUtils jwtUtils) {
+    this.paymentRepository = paymentRepository;
+    this.usersService = usersService;
+    this.categoryService = categoryService;
+    this.jwtUtils = jwtUtils;
+  }
 
   private Logger logger = LoggerFactory.getLogger(PaymentService.class.getSimpleName());
 
@@ -58,6 +63,9 @@ public class PaymentService {
   }
 
   private Payment save(Payment payment) {
+    if (payment.getUser().isCalControl())
+      sendCalControl(payloadPayments(payment.getUser().getAccessToken(), payment.getDueDate()));
+
     return paymentRepository.save(payment);
   }
 
@@ -76,16 +84,15 @@ public class PaymentService {
 
     while (index < repeticao) {
       Payment newPayment = paymentDto.toDatabase(users);
-
       if (category != null)
         newPayment.setCategory(category);
-
-      newPayment.setDue_date(newPayment.getDue_date().plusMonths(index));
-
+      newPayment.setDueDate(newPayment.getDueDate().plusMonths(index));
       index++;
       if (isRegistery(newPayment)) {
-        logger.warn(String.format("Boleto descição: %s, valor: %s, Vencimento: %s já registrado.",
-            newPayment.getDescription(), newPayment.getValue().toString(), newPayment.getDue_date().toString()));
+        logger.warn("Boleto descrição: {}, valor: {}, Vencimento: {} já registrado.",
+            newPayment.getDescription(),
+            newPayment.getValue(),
+            newPayment.getDueDate());
         continue;
       }
       registeredPayments.add(save(newPayment));
@@ -93,52 +100,46 @@ public class PaymentService {
     return registeredPayments;
   }
 
-  private boolean isRegistery(Payment payment) {
+  protected boolean isRegistery(Payment payment) {
     List<Payment> paymentForMonth = findAllMonth(payment.getUser().getAccessToken(),
-        payment.getDue_date().getMonthValue(),
-        payment.getDue_date().getYear());
+        payment.getDueDate().getMonthValue(),
+        payment.getDueDate().getYear());
     if (paymentForMonth.isEmpty())
       return false;
     return paymentForMonth.contains(payment);
   }
 
   public Payment findByIdForUsers(String accessToken, Long paymentId) {
-    // Users users = usersService.findByAccessToken(accessToken);
-    return paymentRepository.findByIdForUsers(accessToken, paymentId)
-        .orElseThrow(() -> new RuntimeException("Boleto não encontrado."));
+    return paymentRepository.findByIdForUsers(jwtUtils.getAccessTokenFromJwt(accessToken), paymentId)
+        .orElseThrow(() -> new MsgException("Boleto não encontrado."));
   }
 
   public Payment findById(Long paymentId) {
     return paymentRepository.findById(paymentId)
-        .orElseThrow(() -> new RuntimeException("Boleto não encontrado."));
+        .orElseThrow(() -> new MsgException("Boleto não encontrado."));
   }
 
   public List<Payment> findByPayamentsForUser(String accessToken) {
-    return paymentRepository.findByPaymentsForUserAccessToken(accessToken);
+    return paymentRepository.findByPaymentsForUserAccessToken(jwtUtils.getAccessTokenFromJwt(accessToken));
   }
 
   public List<Payment> findPaymentsWeek(String accessToken, String date, String status) {
     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     LocalDate dayWeek = LocalDate.parse(date, formatter);
-    LocalDate monday = dayWeek.minusDays(dayWeek.getDayOfWeek().getValue() - 1);
+    LocalDate monday = dayWeek.minusDays(dayWeek.minusDays(1).getDayOfWeek().getValue());
     LocalDate sunday = monday.plusDays(6);
 
-    List<Payment> payments = new ArrayList<Payment>();
-    if (status.isEmpty()) {
-      payments = paymentRepository.findPayaments(accessToken, monday, sunday);
-
-    } else {
-      payments = paymentRepository.findPayaments(accessToken, monday, sunday,
-          valueOf(status));
-    }
-    return payments;
+    accessToken = jwtUtils.getAccessTokenFromJwt(accessToken);
+    if (status.isEmpty())
+      return paymentRepository.findPayaments(accessToken, monday, sunday);
+    return paymentRepository.findPayaments(accessToken, monday, sunday,
+        StatusBoleto.valueOf(status));
   }
 
   public List<Payment> findAllMonth(String accessToken, Integer month, Integer year) {
     LocalDate startMonth = of(year, month, 1);
     LocalDate endMonth = of(year, month, startMonth.lengthOfMonth());
-    List<Payment> resultt = paymentRepository.findPayaments(accessToken, startMonth, endMonth);
-    return resultt;
+    return paymentRepository.findPayaments(jwtUtils.getAccessTokenFromJwt(accessToken), startMonth, endMonth);
   }
 
   public Payment update(String accessToken, Long paymentId, BoletoFrom from) {
@@ -147,10 +148,21 @@ public class PaymentService {
       payment.setDescription(from.getDescription());
     if (from.getValue() != null)
       payment.setValue(from.getValue());
-    if (from.getDue_date() != null)
-      payment.setDue_date(from.getDue_date());
-    payment.setUpdated_at(now());
-    return paymentRepository.save(statusAtualizado(payment));
+    if (from.getDueDate() != null)
+      payment.setDueDate(from.getDueDate());
+    if (from.getCategory() != null && !from.getCategory().isEmpty()) {
+      Category category = categoryService.findByNameOrRegister(from.getCategory(), payment.getUser());
+      payment.setCategory(category);
+    }
+    payment.setUpdatedAt(now());
+    if (payment.getUser().isCalControl()) {
+      sendCalControl(payloadPayments(accessToken, payment.getDueDate()));
+    }
+    return save(statusAtualizado(payment));
+  }
+
+  private void sendCalControl(MessageCalControl messageCalControl) {
+    // kafkaProducer.sendMessage(topic, payloadPayments);
   }
 
   // atualização do estado em execução
@@ -165,32 +177,24 @@ public class PaymentService {
   }
 
   public void deleteById(String accessToken, Long id) {
-    paymentRepository.delete(findById(id));
+    Payment payment = findById(id);
+    if (!accessToken.equals(payment.getUser().getAccessToken()))
+      throw new MsgException("Solicitação não autorizada");
+
+    paymentRepository.delete(payment);
+    if (payment.getUser().isCalControl())
+      sendCalControl(payloadPayments(payment.getUser().getAccessToken(), payment.getDueDate()));
+
   }
 
-  // Melhorar esse um dia!
   public List<Payment> periodTime(String accessToken, String description, LocalDate start, LocalDate finish,
       String status) {
     Users user = usersService.findByAccessToken(accessToken);
     start = (start == null) ? LocalDate.now() : start;
     finish = (finish == null) ? LocalDate.now() : finish;
-    boolean hasDescription = !description.isEmpty();
-    boolean hasStatus = !status.isEmpty();
 
-    List<Payment> response = new ArrayList<>();
-
-    if (hasDescription && hasStatus) {
-      response = paymentRepository.findPayaments(user.getAccessToken(), description, start, finish,
-          StatusBoleto.valueOf(status));
-    } else if (hasDescription) {
-      response = paymentRepository.findPayaments(user.getAccessToken(), description, start, finish);
-    } else if (hasStatus) {
-      response = paymentRepository.findPayaments(user.getAccessToken(), start, finish, StatusBoleto.valueOf(status));
-    } else {
-      response = paymentRepository.findPayaments(user.getAccessToken(), start, finish);
-    }
-    response.sort(Comparator.comparing(Payment::getDue_date));
-    return response;
+    return FilterSelection.searchFilter(paymentRepository, user.getAccessToken(), description, start, finish,
+        status);
   }
 
   public Sumary sumary(String accessToken, LocalDate start, LocalDate finsh) {
@@ -209,7 +213,7 @@ public class PaymentService {
   public Payment confirmPayment(String accessToken, Long paymentId) {
     Payment payment = findByIdForUsers(accessToken, paymentId);
     payment.setStatus(PAGO);
-    payment.setUpdated_at(now());
+    payment.setUpdatedAt(now());
     return paymentRepository.save(payment);
   }
 
@@ -228,15 +232,32 @@ public class PaymentService {
   }
 
   public Payment addCategory(String accessToken, Long paymentId, String name) {
-
     Users users = usersService.findByAccessToken(accessToken);
+
     Category category = categoryService.findByNameOrRegister(name, users);
     Payment payment = findById(paymentId);
-
     category.getPayments().add(payment);
     payment.setCategory(category);
 
     categoryService.update(category);
     return payment;
+  }
+
+  private MessageCalControl payloadPayments(String accessToken, LocalDate start) {
+
+    List<Payment> payments = periodTime(accessToken, "", start, start, "");
+    Map<String, Object> payload = new HashMap<>();
+    payload.put("day", start);
+    BigDecimal total = payments.stream()
+        .map(Payment::getValue)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+    payload.put("total", total);
+    List<PayamentDto> paymentsDto = payments.stream().map(PayamentDto::new).collect(Collectors.toList());
+    payload.put("payments", paymentsDto);
+
+    MessageCalControl messageCalControl = new MessageCalControl();
+    // messageCalControl.setEmail(payments.get(0).getUser().get);
+    return messageCalControl;
+
   }
 }

@@ -4,15 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-import javax.persistence.Entity;
-import javax.persistence.EnumType;
-import javax.persistence.Enumerated;
-import javax.persistence.GeneratedValue;
-import javax.persistence.GenerationType;
-import javax.persistence.Id;
-import javax.persistence.JoinColumn;
-import javax.persistence.ManyToOne;
-import javax.persistence.Table;
+import javax.persistence.*;
 
 import com.ajudaqui.billmanager.utils.StatusBoleto;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -30,9 +22,12 @@ public class Payment {
   private Users user;
   private String description;
   private BigDecimal value;
-  private LocalDate due_date;
-  private LocalDateTime created_at;
-  private LocalDateTime updated_at;
+  @Column(name="due_date")
+  private LocalDate dueDate;
+  @Column(name="created_at")
+  private LocalDateTime createdAt;
+  @Column(name="updated_at")
+  private LocalDateTime updatedAt;
 
   @Enumerated(EnumType.STRING)
   private StatusBoleto status;
@@ -40,6 +35,13 @@ public class Payment {
   @ManyToOne
   @JoinColumn(name = "category_id")
   private Category category;
+
+  @Override
+  public String toString() {
+    return "Payment{id=" + id + ", description=" + description + ", value=" + value + ", dueDate=" + dueDate
+        + ", createdAt=" + createdAt + ", updatedAt=" + updatedAt + ", status=" + status + ", category=" + category.getName()
+        + "}";
+  }
 
   public Long getId() {
     return id;
@@ -65,28 +67,28 @@ public class Payment {
     this.value = value;
   }
 
-  public LocalDate getDue_date() {
-    return due_date;
+  public LocalDate getDueDate() {
+    return dueDate;
   }
 
-  public void setDue_date(LocalDate due_date) {
-    this.due_date = due_date;
+  public void setDueDate(LocalDate dueDate) {
+    this.dueDate = dueDate;
   }
 
-  public LocalDateTime getCreated_at() {
-    return created_at;
+  public LocalDateTime getCreatedAt() {
+    return createdAt;
   }
 
-  public void setCreated_at(LocalDateTime created_at) {
-    this.created_at = created_at;
+  public void setCreatedAt(LocalDateTime createdAt) {
+    this.createdAt = createdAt;
   }
 
-  public LocalDateTime getUpdated_at() {
-    return updated_at;
+  public LocalDateTime getUpdatedAt() {
+    return updatedAt;
   }
 
-  public void setUpdated_at(LocalDateTime updated_at) {
-    this.updated_at = updated_at;
+  public void setUpdatedAt(LocalDateTime updatedAt) {
+    this.updatedAt = updatedAt;
   }
 
   public StatusBoleto getStatus() {
@@ -105,13 +107,21 @@ public class Payment {
     this.user = user;
   }
 
+  public Category getCategory() {
+    return category;
+  }
+
+  public void setCategory(Category category) {
+    this.category = category;
+  }
+
   @Override
   public int hashCode() {
     final int prime = 31;
     int result = 1;
-    result = prime * result + ((user == null) ? 0 : user.hashCode());
+    result = prime * result + ((description == null) ? 0 : description.hashCode());
     result = prime * result + ((value == null) ? 0 : value.hashCode());
-    result = prime * result + ((due_date == null) ? 0 : due_date.hashCode());
+    result = prime * result + ((dueDate == null) ? 0 : dueDate.hashCode());
     return result;
   }
 
@@ -127,11 +137,11 @@ public class Payment {
       return false;
     }
     Payment other = (Payment) obj;
-    if (user == null) {
-      if (other.user != null) {
+    if (description == null) {
+      if (other.description != null) {
         return false;
       }
-    } else if (!user.equals(other.user)) {
+    } else if (!description.equals(other.description)) {
       return false;
     }
     if (value == null) {
@@ -141,22 +151,13 @@ public class Payment {
     } else if (!value.equals(other.value)) {
       return false;
     }
-    if (due_date == null) {
-      if (other.due_date != null) {
+    if (dueDate == null) {
+      if (other.dueDate != null) {
         return false;
       }
-    } else if (!due_date.equals(other.due_date)) {
+    } else if (!dueDate.equals(other.dueDate)) {
       return false;
     }
     return true;
   }
-
-  public Category getCategory() {
-    return category;
-  }
-
-  public void setCategory(Category category) {
-    this.category = category;
-  }
-
 }
