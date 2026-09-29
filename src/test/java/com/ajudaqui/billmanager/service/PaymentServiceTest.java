@@ -1,6 +1,10 @@
 package com.ajudaqui.billmanager.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,6 +41,9 @@ public class PaymentServiceTest {
   private PaymentsRepository paymentsRepository;
   @Mock
   private UsersService usersService;
+
+  @Mock
+  private CategoryService categoryService;
 
   @Captor
   private ArgumentCaptor<Payment> paymentCaptor;
@@ -254,6 +261,49 @@ public class PaymentServiceTest {
     listPayments.add(payment_03);
     listPayments.add(payment_01);
     return listPayments;
+  }
+
+  // ─── fix: boletosRecorrentes com categoria null ────────────────────────────
+
+  @Test
+  @DisplayName("Deve registrar boletos recorrentes sem categoria sem lançar exceção (fix)")
+  public void mustRegisterRecurringBillsWithNullCategoryWithoutException() {
+    PayamentDto paymentDto = new PayamentDto();
+    paymentDto.setDue_date(LocalDate.now());
+    paymentDto.setCategory(null); // categoria não informada
+
+    String accessToken = "";
+    Users user = new Users();
+    when(usersService.findByAccessToken(accessToken)).thenReturn(user);
+    when(paymentsRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    List<Payment> result = payamentService.boletosRecorrentes(paymentDto, 2L, accessToken);
+
+    assertEquals(2, result.size());
+    assertNull(result.get(0).getCategory());
+    verify(categoryService, never()).findByNameOrRegister(any(), any());
+  }
+
+  @Test
+  @DisplayName("Deve vincular categoria aos boletos recorrentes quando informada (fix)")
+  public void mustAttachCategoryToRecurringBillsWhenProvided() {
+    String accessToken = "token-123";
+    Users user = new Users(accessToken);
+    Category category = new Category("moradia", user);
+
+    PayamentDto paymentDto = new PayamentDto();
+    paymentDto.setDue_date(LocalDate.now());
+    paymentDto.setCategory("moradia");
+
+    when(usersService.findByAccessToken(accessToken)).thenReturn(user);
+    when(categoryService.findByNameOrRegister("moradia", user)).thenReturn(category);
+    when(paymentsRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    List<Payment> result = payamentService.boletosRecorrentes(paymentDto, 3L, accessToken);
+
+    assertEquals(3, result.size());
+    result.forEach(p -> assertEquals(category, p.getCategory()));
+    verify(categoryService, times(1)).findByNameOrRegister("moradia", user);
   }
 
 }
