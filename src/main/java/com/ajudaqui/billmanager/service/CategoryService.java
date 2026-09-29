@@ -86,7 +86,7 @@ public class CategoryService {
 
   public Category update(String accessToken, Long id, CategoryVO categoryVO) {
     Category category = findById(accessToken, id);
-    if (categoryVO.getName().isBlank())
+    if (!categoryVO.getName().isBlank())
       category.setName(categoryVO.getName());
     return save(category);
   }
